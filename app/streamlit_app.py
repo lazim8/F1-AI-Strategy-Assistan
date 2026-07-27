@@ -5,6 +5,7 @@ import pandas as pd
 import numpy as np
 import plotly.express as px
 import plotly.graph_objects as go
+import matplotlib.pyplot as plt
 import joblib
 
 # Add project root to sys.path
@@ -14,6 +15,7 @@ sys.path.append(str(root_dir))
 from src.utils.config import get_config
 from src.features.engineer import FEATURE_COLUMNS
 from src.strategy.engine import StrategyEngine
+from src.models.explainer import SHAPExplainer
 
 # Streamlit Page Setup
 st.set_page_config(
@@ -100,35 +102,54 @@ def main():
     # Filter Driver Data
     driver_df = df_ml[df_ml["Driver"] == selected_driver] if not df_ml.empty else pd.DataFrame()
 
-    # Calculate Model Prediction
-    if model is not None and not df_ml.empty:
-        h_map = {"WET": 1, "INTERMEDIATE": 2, "SOFT": 3, "MEDIUM": 4, "HARD": 5}
-        
-        sample_row = pd.DataFrame([{
-            "TyreAge": tyre_age,
-            "StintNumber": 1,
-            "CompoundHardness": h_map.get(current_compound, 4),
-            "FreshTyre_Flag": 0,
-            "FuelWeightProxy": max(0.0, 1.0 - (current_lap / 57.0)),
-            "RaceProgressRatio": current_lap / 57.0,
-            "RollingAvgLapTime_3": driver_df["LapTimeSeconds"].median() if not driver_df.empty else 94.5,
-            "RollingStdLapTime_3": 0.35,
-            "PaceDeltaToSessionMedian": 0.0,
-            "PaceDeltaToDriverBest": tyre_age * 0.06,
-            "TrackTempDelta": track_temp - 25.0,
-            "AirTemp": 25.0,
-            "TrackTemp": track_temp,
-            "Humidity": 50.0,
-            "Compound_SOFT": 1 if current_compound == "SOFT" else 0,
-            "Compound_MEDIUM": 1 if current_compound == "MEDIUM" else 0,
-            "Compound_HARD": 1 if current_compound == "HARD" else 0,
-            "Compound_INTERMEDIATE": 1 if current_compound == "INTERMEDIATE" else 0,
-            "Compound_WET": 1 if current_compound == "WET" else 0,
-        }])[FEATURE_COLUMNS]
+    # Prepare single row feature vector matching model training schema
+    h_map = {"WET": 1, "INTERMEDIATE": 2, "SOFT": 3, "MEDIUM": 4, "HARD": 5}
+    laps_rem = max(0, 57 - current_lap)
+    
+    sample_row = pd.DataFrame([{
+        "TyreAge": tyre_age,
+        "StintNumber": 1,
+        "CompoundHardness": h_map.get(current_compound, 4),
+        "FreshTyre_Flag": 0,
+        "FuelWeightProxy": max(0.0, 1.0 - (current_lap / 57.0)),
+        "RaceProgressRatio": current_lap / 57.0,
+        "RollingAvgLapTime_3": driver_df["LapTimeSeconds"].median() if not driver_df.empty else 94.5,
+        "RollingAvgLapTime_5": driver_df["LapTimeSeconds"].median() if not driver_df.empty else 94.5,
+        "LapTimeDelta": 0.05,
+        "PaceDegradation": tyre_age * 0.06,
+        "StintLength": tyre_age,
+        "RemainingTyreLifeEstimate": max(0, 28 - tyre_age),
+        "AveragePacePerStint": 94.5,
+        "GapToCarAhead": 2.5,
+        "GapToCarBehind": 4.0,
+        "PositionChangePrevLap": 0.0,
+        "SafetyCarIndicator": 0,
+        "VirtualSafetyCarIndicator": 0,
+        "PitWindowIndicator": 1 if (28 - tyre_age) <= 3 and laps_rem >= 5 else 0,
+        "IsOutLap": 0,
+        "IsInLap": 0,
+        "TrackEvolutionProxy": current_lap / 57.0,
+        "RollingAvgS1_3": 29.5,
+        "RollingAvgS2_3": 34.5,
+        "RollingAvgS3_3": 30.0,
+        "DriverConsistencyScore": 0.85,
+        "PaceDeltaToSessionMedian": 0.0,
+        "PaceDeltaToDriverBest": tyre_age * 0.06,
+        "TrackTempDelta": track_temp - 25.0,
+        "AirTemp": 25.0,
+        "TrackTemp": track_temp,
+        "Humidity": 50.0,
+        "Compound_SOFT": 1 if current_compound == "SOFT" else 0,
+        "Compound_MEDIUM": 1 if current_compound == "MEDIUM" else 0,
+        "Compound_HARD": 1 if current_compound == "HARD" else 0,
+        "Compound_INTERMEDIATE": 1 if current_compound == "INTERMEDIATE" else 0,
+        "Compound_WET": 1 if current_compound == "WET" else 0,
+    }])[FEATURE_COLUMNS]
 
+    # Calculate Model Prediction
+    if model is not None:
         pred_lap_time = float(model.predict(sample_row)[0])
     else:
-        # Baseline estimate fallback
         pred_lap_time = 94.2 + (tyre_age * 0.06) - (current_lap * 0.035)
 
     # Evaluate Strategy Engine
@@ -186,7 +207,7 @@ def main():
     st.divider()
 
     # Visualizations Tabs
-    tab1, tab2, tab3 = st.tabs(["📈 Driver Lap Pace & Telemetry", "🛞 Tyre Degradation Simulation", "💡 Feature Importance (SHAP)"])
+    tab1, tab2, tab3 = st.tabs(["📈 Driver Lap Pace & Telemetry", "🛞 Tyre Degradation Simulation", "💡 Explainable AI (SHAP)"])
 
     with tab1:
         st.subheader(f"Lap Pace Analysis: Driver {selected_driver}")
@@ -201,7 +222,6 @@ def main():
                 labels={"LapTimeSeconds": "Lap Time (s)", "LapNumber": "Lap Number"},
                 template="plotly_dark",
             )
-            # Add predicted lap point
             fig_pace.add_trace(
                 go.Scatter(
                     x=[current_lap + 1],
@@ -237,24 +257,33 @@ def main():
         st.plotly_chart(fig_deg, use_container_width=True)
 
     with tab3:
-        st.subheader("Model Feature Importance Ranking")
-        if model is not None and hasattr(model, "feature_importances_"):
-            importances = model.feature_importances_
-            imp_df = pd.DataFrame({"Feature": FEATURE_COLUMNS[:len(importances)], "Importance": importances}).sort_values("Importance", ascending=True)
+        st.subheader("💡 Explainable AI (SHAP): Single Prediction Local Diagnosis")
+        st.markdown(
+            "Understand exactly **why** the AI model made this lap time prediction. "
+            "SHAP values measure the positive (+sec) or negative (-sec) impact of each feature on the baseline pace."
+        )
 
-            fig_imp = px.bar(
-                imp_df,
-                x="Importance",
-                y="Feature",
-                orientation="h",
-                title="Random Forest Feature Importance Weights",
-                template="plotly_dark",
-                color="Importance",
-                color_continuous_scale="Blues",
+        if model is not None:
+            explainer = SHAPExplainer(model)
+            shap_diag = explainer.explain_single_prediction(sample_row)
+
+            st.write(f"**Baseline Mean Lap Pace:** `{shap_diag['base_value']} seconds`")
+            st.write(f"**Predicted Next Lap Time:** `{shap_diag['prediction_value']} seconds`")
+
+            # Local Waterfall Plot
+            st.pyplot(shap_diag["waterfall_fig"])
+            plt.close()
+
+            st.subheader("📋 Top Feature Contributions Table")
+            st.dataframe(
+                shap_diag["contributions"].head(10).style.format({
+                    "Feature Value": "{:.2f}",
+                    "SHAP Contribution (sec)": "{:+.3f} s"
+                }),
+                use_container_width=True
             )
-            st.plotly_chart(fig_imp, use_container_width=True)
         else:
-            st.info("Feature importance display active.")
+            st.info("Train model to inspect live SHAP diagnostic figures.")
 
 
 if __name__ == "__main__":

@@ -14,7 +14,7 @@ logger = get_logger("F1-AI.ModelPipeline")
 def run_model_pipeline(input_path: str, model_output_path: str, figures_dir: str, csv_out: str, report_out: str) -> None:
     """
     Executes full ML model training using strict temporal validation,
-    TimeSeriesSplit cross-validation, benchmark evaluation, SHAP explainability,
+    TimeSeriesSplit cross-validation, benchmark evaluation, 6 SHAP publication plots,
     and automatic results serialization.
     """
     in_path = Path(input_path)
@@ -28,7 +28,7 @@ def run_model_pipeline(input_path: str, model_output_path: str, figures_dir: str
     config = get_config()
     trainer = ModelTrainer(random_state=config.random_state)
     
-    # 1. Temporal Train/Test Split (Train: 2022-2023, Test: 2024 / Chronological round fallback)
+    # 1. Temporal Train/Test Split
     X_train, X_test, y_train, y_test = trainer.temporal_train_test_split(df)
 
     # 2. TimeSeriesSplit Cross-Validation on Training Folds
@@ -44,7 +44,7 @@ def run_model_pipeline(input_path: str, model_output_path: str, figures_dir: str
     # 5. Save Best Model Checkpoint
     trainer.save_model(best_model, model_output_path)
 
-    # 6. Generate SHAP Explanations
+    # 6. Generate All 6 Publication-Quality SHAP Explanations
     try:
         explainer = SHAPExplainer(best_model)
         explainer.explain(X_test, output_dir=figures_dir)

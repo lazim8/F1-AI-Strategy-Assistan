@@ -80,7 +80,7 @@ def test_temporal_trainer_pipeline(sample_ml_df, tmp_path):
     assert loaded_model is not None
 
 
-def test_shap_explainer(sample_ml_df, tmp_path):
+def test_shap_explainer_full(sample_ml_df, tmp_path):
     trainer = ModelTrainer(random_state=42)
     X_train, X_test, y_train, y_test = trainer.temporal_train_test_split(
         sample_ml_df, train_seasons=[2023], test_seasons=[2024]
@@ -94,3 +94,9 @@ def test_shap_explainer(sample_ml_df, tmp_path):
     assert shap_vals is not None
     assert (tmp_path / "shap_summary_plot.png").exists()
     assert (tmp_path / "feature_importance.png").exists()
+
+    # Single prediction breakdown test
+    single_diag = explainer.explain_single_prediction(X_test.iloc[[0]])
+    assert "base_value" in single_diag
+    assert "prediction_value" in single_diag
+    assert "contributions" in single_diag
