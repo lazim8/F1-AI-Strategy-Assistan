@@ -17,6 +17,7 @@ from src.utils.config import get_config
 from src.features.engineer import FEATURE_COLUMNS
 from src.strategy.engine import StrategyEngine
 from src.models.explainer import SHAPExplainer
+from src.models.tracker import ExperimentTracker
 
 # Page Configuration
 st.set_page_config(
@@ -143,7 +144,7 @@ def main():
     st.markdown("""
     <div class="f1-header">
         <h1>🏎️ F1-AI | Pit Wall Strategy Command Center</h1>
-        <p>Real-Time Multi-Factor Telemetry, Lap Performance Prediction & Explainable Race Strategy Engine</p>
+        <p>Real-Time Multi-Factor Telemetry, Lap Performance Prediction & SQLite Experiment Tracking Engine</p>
     </div>
     """, unsafe_allow_html=True)
 
@@ -151,6 +152,7 @@ def main():
     model = load_ml_model()
     df_ml = load_processed_data()
     engine = StrategyEngine(pit_loss_default_seconds=22.0)
+    tracker = ExperimentTracker(db_path=str(root_dir / "models" / "experiments.db"))
 
     # Sidebar Race Control Controls
     st.sidebar.markdown("### ⚙️ Race Control Parameters")
@@ -312,13 +314,14 @@ def main():
 
     st.divider()
 
-    # 5 Interactive Analytics Tabs
-    tab1, tab2, tab3, tab4, tab5 = st.tabs([
+    # 6 Interactive Analytics Tabs
+    tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs([
         "🏎️ Lap Time Prediction",
         "⚔️ Driver & Race Comparison",
         "🛞 Tyre Degradation",
         "💡 Explainable AI (SHAP)",
-        "📜 Prediction History"
+        "📜 Prediction History",
+        "🧪 Experiment Tracking"
     ])
 
     # Tab 1: Lap Time Prediction & Telemetry
@@ -430,6 +433,58 @@ def main():
             )
         else:
             st.info("No prediction queries logged yet in this session.")
+
+    # Tab 6: SQLite Experiment Tracking & Model Comparison
+    with tab6:
+        st.subheader("🧪 SQLite Experiment Tracking & Model Benchmark Comparison")
+        exp_df = tracker.get_all_experiments()
+
+        if not exp_df.empty:
+            st.markdown(f"**Logged Experiments in Database (`models/experiments.db`):** `{len(exp_df)} runs`")
+            st.dataframe(
+                exp_df[["experiment_id", "model_name", "mae", "rmse", "r2", "cv_score", "training_time_seconds", "prediction_time_seconds", "training_date", "dataset_version"]],
+                use_container_width=True
+            )
+
+            st.divider()
+            st.subheader("📊 Interactive Model Performance Comparison")
+
+            fig_exp_mae = px.bar(
+                exp_df,
+                x="model_name",
+                y="mae",
+                color="model_name",
+                hover_data=["rmse", "r2", "training_time_seconds"],
+                title="Model Comparison: Mean Absolute Error (MAE in seconds)",
+                labels={"mae": "MAE (seconds)", "model_name": "Model Architecture"},
+                template="plotly_dark",
+            )
+            st.plotly_chart(fig_exp_mae, use_container_width=True)
+
+            col_lat1, col_lat2 = st.columns(2)
+            with col_lat1:
+                fig_train_t = px.bar(
+                    exp_df,
+                    x="model_name",
+                    y="training_time_seconds",
+                    color="model_name",
+                    title="Training Latency (seconds)",
+                    template="plotly_dark",
+                )
+                st.plotly_chart(fig_train_t, use_container_width=True)
+
+            with col_lat2:
+                fig_pred_t = px.bar(
+                    exp_df,
+                    x="model_name",
+                    y="prediction_time_seconds",
+                    color="model_name",
+                    title="Inference/Prediction Latency (seconds)",
+                    template="plotly_dark",
+                )
+                st.plotly_chart(fig_pred_t, use_container_width=True)
+        else:
+            st.info("No training experiments recorded yet. Execute `python -m src.models.main` to populate SQLite database.")
 
 
 if __name__ == "__main__":

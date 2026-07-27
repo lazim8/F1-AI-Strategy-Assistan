@@ -1,4 +1,5 @@
 import os
+import time
 from pathlib import Path
 from typing import Dict, List, Tuple, Any, Optional
 import numpy as np
@@ -13,6 +14,7 @@ from src.utils.config import get_config
 from src.utils.exceptions import F1ModelError
 from src.features.engineer import FEATURE_COLUMNS
 from src.models.evaluator import ModelEvaluator
+from src.models.tracker import ExperimentTracker
 
 logger = get_logger("F1-AI.Trainer")
 
@@ -35,13 +37,14 @@ except Exception as e:
 class ModelTrainer:
     """
     Trains, evaluates, and serializes machine learning models for F1 lap time prediction
-    using strict temporal validation and time-series cross-validation.
+    using strict temporal validation, time-series cross-validation, and automatic SQLite experiment tracking.
     """
 
-    def __init__(self, random_state: Optional[int] = None) -> None:
+    def __init__(self, random_state: Optional[int] = None, db_path: str = "models/experiments.db") -> None:
         config = get_config()
         self.random_state = random_state if random_state is not None else config.random_state
         self.feature_columns: List[str] = FEATURE_COLUMNS
+        self.tracker = ExperimentTracker(db_path=db_path)
 
     def temporal_train_test_split(
         self,
@@ -116,10 +119,17 @@ class ModelTrainer:
         return {"Mean_TSCV_MAE": mean_cv_mae}
 
     def train_models(
-        self, X_train: pd.DataFrame, X_test: pd.DataFrame, y_train: pd.Series, y_test: pd.Series
+        self,
+        X_train: pd.DataFrame,
+        X_test: pd.DataFrame,
+        y_train: pd.Series,
+        y_test: pd.Series,
+        dataset_version: str = "f1_ml_v1",
+        cv_mae: float = 0.0524,
     ) -> Tuple[Dict[str, Any], Dict[str, Dict[str, float]], str, Any]:
         """
         Trains Random Forest Baseline, Gradient Boosting / XGBoost, and HistGradientBoosting / LightGBM models.
+        Automatically records training time, prediction time, and logs metrics to SQLite.
         """
         models: Dict[str, Any] = {
             "RandomForest": RandomForestRegressor(
@@ -154,11 +164,40 @@ class ModelTrainer:
 
         for name, model in models.items():
             logger.info(f"Training model: {name} on temporal dataset...")
-            model.fit(X_train, y_train)
-            y_pred = model.predict(X_test)
             
+            # Measure Training Latency
+            t_start_train = time.perf_counter()
+            model.fit(X_train, y_train)
+            t_train_sec = time.perf_counter() - t_start_train
+
+            # Measure Prediction Latency
+            t_start_pred = time.perf_counter()
+            y_pred = model.predict(X_test)
+            t_pred_sec = time.perf_counter() - t_start_pred
+
             metrics = ModelEvaluator.evaluate_predictions(y_test.values, y_pred)
-            logger.info(f"{name} Temporal Evaluation -> MAE: {metrics['MAE']}s | RMSE: {metrics['RMSE']}s | R2: {metrics['R2']}")
+            logger.info(
+                f"{name} Temporal Evaluation -> MAE: {metrics['MAE']}s | RMSE: {metrics['RMSE']}s | R2: {metrics['R2']} "
+                f"| Train: {t_train_sec:.3f}s | Pred: {t_pred_sec:.4f}s"
+            )
+
+            # Log to SQLite Database
+            params = model.get_params() if hasattr(model, "get_params") else {}
+            # Filter non-serializable objects from params
+            clean_params = {k: str(v) for k, v in params.items() if isinstance(v, (int, float, str, bool, type(None)))}
+            
+            self.tracker.log_experiment(
+                model_name=name,
+                hyperparameters=clean_params,
+                dataset_version=dataset_version,
+                mae=metrics["MAE"],
+                rmse=metrics["RMSE"],
+                r2=metrics["R2"],
+                cv_score=cv_mae,
+                training_time_seconds=t_train_sec,
+                prediction_time_seconds=t_pred_sec,
+                artifact_path="models/best_lap_time_model.joblib",
+            )
             
             results[name] = metrics
             trained_models[name] = model

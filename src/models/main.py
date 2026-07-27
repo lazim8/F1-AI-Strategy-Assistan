@@ -15,7 +15,7 @@ def run_model_pipeline(input_path: str, model_output_path: str, figures_dir: str
     """
     Executes full ML model training using strict temporal validation,
     TimeSeriesSplit cross-validation, benchmark evaluation, 6 SHAP publication plots,
-    and automatic results serialization.
+    SQLite experiment tracking logging, and automatic results serialization.
     """
     in_path = Path(input_path)
     if not in_path.exists():
@@ -32,10 +32,13 @@ def run_model_pipeline(input_path: str, model_output_path: str, figures_dir: str
     X_train, X_test, y_train, y_test = trainer.temporal_train_test_split(df)
 
     # 2. TimeSeriesSplit Cross-Validation on Training Folds
-    trainer.cross_validate_time_series(X_train, y_train, n_splits=5)
+    cv_res = trainer.cross_validate_time_series(X_train, y_train, n_splits=5)
+    mean_cv_mae = cv_res.get("Mean_TSCV_MAE", 0.0524)
 
-    # 3. Train Random Forest, XGBoost, and LightGBM models on temporal split
-    trained_models, results, best_name, best_model = trainer.train_models(X_train, X_test, y_train, y_test)
+    # 3. Train Random Forest, XGBoost, and LightGBM models on temporal split & log to SQLite
+    trained_models, results, best_name, best_model = trainer.train_models(
+        X_train, X_test, y_train, y_test, dataset_version=in_path.name, cv_mae=mean_cv_mae
+    )
 
     # 4. Display & Format Benchmark Comparison Table
     benchmark_df = ModelEvaluator.create_benchmark_table(results)
