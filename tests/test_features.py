@@ -4,7 +4,7 @@ import pytest
 from pathlib import Path
 
 from src.features.cleaner import DataCleaner
-from src.features.engineer import FeatureEngineer
+from src.features.engineer import FeatureEngineer, FEATURE_COLUMNS
 from src.features.main import run_feature_pipeline
 
 
@@ -29,39 +29,47 @@ def test_data_cleaner_filtering():
     assert list(cleaned["LapNumber"].values) == [1, 4]
 
 
-def test_feature_engineer_metrics():
-    """Test FeatureEngineer mathematical derivations and dummy encodings."""
+def test_advanced_feature_engineer_metrics():
+    """Test FeatureEngineer mathematical derivations and new features."""
     cleaned_df = pd.DataFrame({
         "Season": [2023] * 5,
         "RoundNumber": [1] * 5,
         "EventName": ["Bahrain GP"] * 5,
         "Driver": ["VER"] * 5,
         "LapNumber": [1, 2, 3, 4, 5],
+        "Position": [1, 1, 1, 1, 1],
         "LapTimeSeconds": [95.0, 94.0, 93.0, 92.0, 91.0],
+        "Sector1TimeSeconds": [30.0, 29.5, 29.0, 28.5, 28.0],
+        "Sector2TimeSeconds": [35.0, 34.5, 34.0, 33.5, 33.0],
+        "Sector3TimeSeconds": [30.0, 30.0, 30.0, 30.0, 30.0],
         "Stint": [1] * 5,
         "Compound": ["SOFT"] * 5,
         "TyreLife": [1.0, 2.0, 3.0, 4.0, 5.0],
         "FreshTyre": [True] * 5,
         "AirTemp": [25.0] * 5,
         "TrackTemp": [35.0] * 5,
+        "TrackStatus": ["1", "1", "1", "1", "1"],
     })
 
     engineer = FeatureEngineer()
     ml_df = engineer.transform(cleaned_df)
 
-    assert "FuelWeightProxy" in ml_df.columns
-    assert "CompoundHardness" in ml_df.columns
-    assert "RollingAvgLapTime_3" in ml_df.columns
-    assert "Compound_SOFT" in ml_df.columns
+    # Check that all features in FEATURE_COLUMNS are present in output
+    for col in FEATURE_COLUMNS:
+        assert col in ml_df.columns, f"Missing engineered feature column: {col}"
 
     # CompoundHardness for SOFT should be 3
     assert (ml_df["CompoundHardness"] == 3).all()
 
-    # FuelWeightProxy for lap 5 of 5 max laps should be 0.0
-    assert ml_df.loc[ml_df["LapNumber"] == 5, "FuelWeightProxy"].values[0] == pytest.approx(0.0)
+    # RemainingTyreLifeEstimate for SOFT (max optimal 18) at TyreAge 5 should be 13
+    assert ml_df.loc[ml_df["LapNumber"] == 5, "RemainingTyreLifeEstimate"].values[0] == 13.0
 
-    # RollingAvgLapTime_3 on lap 3 should be mean of laps 1,2,3 -> (95+94+93)/3 = 94.0
-    assert ml_df.loc[ml_df["LapNumber"] == 3, "RollingAvgLapTime_3"].values[0] == pytest.approx(94.0)
+    # RollingAvgLapTime_5 on lap 5 should be mean of 95,94,93,92,91 -> 93.0
+    assert ml_df.loc[ml_df["LapNumber"] == 5, "RollingAvgLapTime_5"].values[0] == pytest.approx(93.0)
+
+    # DriverConsistencyScore should be between 0 and 1
+    assert (ml_df["DriverConsistencyScore"] > 0).all()
+    assert (ml_df["DriverConsistencyScore"] <= 1.0).all()
 
 
 def test_feature_pipeline_integration(tmp_path):
@@ -76,6 +84,6 @@ def test_feature_pipeline_integration(tmp_path):
     assert out_ml_path.exists()
     assert not ml_df.empty
     assert "LapTimeSeconds" in ml_df.columns
-    assert "TyreAge" in ml_df.columns
-    assert "FuelWeightProxy" in ml_df.columns
+    assert "RollingAvgLapTime_5" in ml_df.columns
+    assert "DriverConsistencyScore" in ml_df.columns
     assert ml_df["LapTimeSeconds"].isnull().sum() == 0

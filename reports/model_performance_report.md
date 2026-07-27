@@ -4,11 +4,11 @@
 
 | Model                |    MAE |   RMSE |     R2 |
 |:---------------------|-------:|-------:|-------:|
-| RandomForest         | 0.0059 | 0.0124 | 0.9999 |
-| GradientBoosting     | 0.0075 | 0.0123 | 0.9999 |
-| HistGradientBoosting | 0.0268 | 0.0719 | 0.9969 |
+| GradientBoosting     | 0.0073 | 0.0111 | 0.9999 |
+| RandomForest         | 0.0074 | 0.0218 | 0.9997 |
+| HistGradientBoosting | 0.0244 | 0.0616 | 0.9977 |
 
-**Best Performing Model:** `RandomForest` with **MAE = 0.0059 seconds**.
+**Best Performing Model:** `GradientBoosting` with **MAE = 0.0073 seconds**.
 
 ## 🔍 SHAP Feature Importance Highlights
 
