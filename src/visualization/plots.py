@@ -27,8 +27,10 @@ def plot_driver_pace_comparison(df: pd.DataFrame, output_path: Optional[str] = N
         data=df,
         x="Driver",
         y="LapTimeSeconds",
+        hue="Driver",
         order=driver_order,
         palette="viridis",
+        legend=False,
         ax=ax,
         fliersize=2,
     )
@@ -52,9 +54,6 @@ def plot_tyre_degradation(df: pd.DataFrame, output_path: Optional[str] = None) -
     Plots lap time degradation as a function of TyreAge across tyre compounds.
     """
     fig, ax = plt.subplots(figsize=(11, 6))
-    
-    compounds = df["Compound"].unique() if "Compound" in df.columns else []
-    colors = {"SOFT": "#FF3333", "MEDIUM": "#FFF033", "HARD": "#FFFFFF", "INTERMEDIATE": "#33FF33", "WET": "#3399FF"}
     
     sns.regplot(
         data=df,
@@ -92,8 +91,8 @@ def plot_lap_distribution(df: pd.DataFrame, output_path: Optional[str] = None) -
         ax=ax,
     )
     
-    median_val = df["LapTimeSeconds"].median()
-    mean_val = df["LapTimeSeconds"].mean()
+    median_val = float(df["LapTimeSeconds"].median())
+    mean_val = float(df["LapTimeSeconds"].mean())
     
     ax.axvline(median_val, color="red", linestyle="--", label=f"Median: {median_val:.2f}s")
     ax.axvline(mean_val, color="yellow", linestyle=":", label=f"Mean: {mean_val:.2f}s")
@@ -155,9 +154,11 @@ def plot_pit_stop_analysis(df: pd.DataFrame, output_path: Optional[str] = None) 
             data=stint_max,
             x="Compound",
             y="TyreAge",
+            hue="Compound",
             estimator=np.mean,
             errorbar=None,
             palette="Set2",
+            legend=False,
             ax=ax,
         )
         ax.set_ylabel("Average Stint Length (Laps)", fontsize=11)

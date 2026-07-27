@@ -10,6 +10,8 @@ from sklearn.model_selection import train_test_split
 
 from src.utils.logger import get_logger
 from src.utils.config import get_config
+from src.utils.exceptions import F1ModelError
+from src.features.engineer import FEATURE_COLUMNS
 from src.models.evaluator import ModelEvaluator
 
 logger = get_logger("F1-AI.Trainer")
@@ -35,31 +37,10 @@ class ModelTrainer:
     Trains, evaluates, and serializes machine learning models for F1 lap time prediction.
     """
 
-    DEFAULT_FEATURES = [
-        "TyreAge",
-        "StintNumber",
-        "CompoundHardness",
-        "FreshTyre_Flag",
-        "FuelWeightProxy",
-        "RaceProgressRatio",
-        "RollingAvgLapTime_3",
-        "RollingStdLapTime_3",
-        "PaceDeltaToSessionMedian",
-        "PaceDeltaToDriverBest",
-        "TrackTempDelta",
-        "AirTemp",
-        "TrackTemp",
-        "Humidity",
-        "Compound_SOFT",
-        "Compound_MEDIUM",
-        "Compound_HARD",
-        "Compound_INTERMEDIATE",
-        "Compound_WET",
-    ]
-
-    def __init__(self, random_state: int = 42) -> None:
-        self.random_state = random_state
-        self.feature_columns = self.DEFAULT_FEATURES
+    def __init__(self, random_state: Optional[int] = None) -> None:
+        config = get_config()
+        self.random_state = random_state if random_state is not None else config.random_state
+        self.feature_columns: List[str] = FEATURE_COLUMNS
 
     def prepare_data(
         self, df: pd.DataFrame, target_col: str = "LapTimeSeconds", test_size: float = 0.2
@@ -67,6 +48,9 @@ class ModelTrainer:
         """
         Extracts feature matrix X and target y, performing reproducible train/test split.
         """
+        if df.empty:
+            raise F1ModelError("Input DataFrame for model preparation is empty.")
+
         avail_features = [f for f in self.feature_columns if f in df.columns]
         logger.info(f"Using {len(avail_features)} input features for model training.")
         
@@ -150,7 +134,7 @@ class ModelTrainer:
         """Loads serialized joblib model artifact."""
         in_path = Path(filepath)
         if not in_path.exists():
-            raise FileNotFoundError(f"Model file not found at {in_path}")
+            raise F1ModelError(f"Model checkpoint file not found at {in_path}")
         model = joblib.load(in_path)
         logger.info(f"Successfully loaded model from {in_path.resolve()}")
         return model

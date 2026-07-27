@@ -12,6 +12,7 @@ root_dir = Path(__file__).resolve().parent.parent
 sys.path.append(str(root_dir))
 
 from src.utils.config import get_config
+from src.features.engineer import FEATURE_COLUMNS
 from src.strategy.engine import StrategyEngine
 
 # Streamlit Page Setup
@@ -99,19 +100,8 @@ def main():
     # Filter Driver Data
     driver_df = df_ml[df_ml["Driver"] == selected_driver] if not df_ml.empty else pd.DataFrame()
 
-    # Calculate Model Prediction (or dynamic heuristic if model loading)
+    # Calculate Model Prediction
     if model is not None and not df_ml.empty:
-        # Prepare single row feature vector matching model training schema
-        feature_cols = [
-            "TyreAge", "StintNumber", "CompoundHardness", "FreshTyre_Flag",
-            "FuelWeightProxy", "RaceProgressRatio", "RollingAvgLapTime_3",
-            "RollingStdLapTime_3", "PaceDeltaToSessionMedian", "PaceDeltaToDriverBest",
-            "TrackTempDelta", "AirTemp", "TrackTemp", "Humidity",
-            "Compound_SOFT", "Compound_MEDIUM", "Compound_HARD",
-            "Compound_INTERMEDIATE", "Compound_WET"
-        ]
-        
-        # Hardness mapping
         h_map = {"WET": 1, "INTERMEDIATE": 2, "SOFT": 3, "MEDIUM": 4, "HARD": 5}
         
         sample_row = pd.DataFrame([{
@@ -134,7 +124,7 @@ def main():
             "Compound_HARD": 1 if current_compound == "HARD" else 0,
             "Compound_INTERMEDIATE": 1 if current_compound == "INTERMEDIATE" else 0,
             "Compound_WET": 1 if current_compound == "WET" else 0,
-        }])[feature_cols]
+        }])[FEATURE_COLUMNS]
 
         pred_lap_time = float(model.predict(sample_row)[0])
     else:
@@ -250,15 +240,7 @@ def main():
         st.subheader("Model Feature Importance Ranking")
         if model is not None and hasattr(model, "feature_importances_"):
             importances = model.feature_importances_
-            feature_names = [
-                "TyreAge", "StintNumber", "CompoundHardness", "FreshTyre_Flag",
-                "FuelWeightProxy", "RaceProgressRatio", "RollingAvgLapTime_3",
-                "RollingStdLapTime_3", "PaceDeltaToSessionMedian", "PaceDeltaToDriverBest",
-                "TrackTempDelta", "AirTemp", "TrackTemp", "Humidity",
-                "Compound_SOFT", "Compound_MEDIUM", "Compound_HARD",
-                "Compound_INTERMEDIATE", "Compound_WET"
-            ]
-            imp_df = pd.DataFrame({"Feature": feature_names[:len(importances)], "Importance": importances}).sort_values("Importance", ascending=True)
+            imp_df = pd.DataFrame({"Feature": FEATURE_COLUMNS[:len(importances)], "Importance": importances}).sort_values("Importance", ascending=True)
 
             fig_imp = px.bar(
                 imp_df,

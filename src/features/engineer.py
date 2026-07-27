@@ -1,9 +1,33 @@
 import pandas as pd
 import numpy as np
+from typing import Dict, List
 
 from src.utils.logger import get_logger
 
 logger = get_logger("F1-AI.FeatureEngineer")
+
+# Single Source of Truth for Model & Dashboard Input Features
+FEATURE_COLUMNS: List[str] = [
+    "TyreAge",
+    "StintNumber",
+    "CompoundHardness",
+    "FreshTyre_Flag",
+    "FuelWeightProxy",
+    "RaceProgressRatio",
+    "RollingAvgLapTime_3",
+    "RollingStdLapTime_3",
+    "PaceDeltaToSessionMedian",
+    "PaceDeltaToDriverBest",
+    "TrackTempDelta",
+    "AirTemp",
+    "TrackTemp",
+    "Humidity",
+    "Compound_SOFT",
+    "Compound_MEDIUM",
+    "Compound_HARD",
+    "Compound_INTERMEDIATE",
+    "Compound_WET",
+]
 
 
 class FeatureEngineer:
@@ -12,7 +36,7 @@ class FeatureEngineer:
     lap performance prediction, tyre degradation modeling, and strategy recommendations.
     """
 
-    COMPOUND_HARDNESS_MAP = {
+    COMPOUND_HARDNESS_MAP: Dict[str, int] = {
         "WET": 1,
         "INTERMEDIATE": 2,
         "SOFT": 3,
