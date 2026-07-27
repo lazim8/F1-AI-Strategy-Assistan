@@ -8,10 +8,14 @@ data:
   processed_dir: "data/processed"
   external_dir: "data/external"
   fastf1_cache_dir: "data/raw/fastf1_cache"
+  parquet_output: "data/raw/f1_races_2022_2024.parquet"
+  sample_parquet_output: "data/raw/f1_sample_2023_bahrain.parquet"
 
 fastf1:
   enable_cache: true
   logging_level: "WARNING"
+  seasons: [2022, 2023, 2024]
+  session_types: ["R"]  # Race sessions only
 
 model:
   target_column: "LapTimeSeconds"
