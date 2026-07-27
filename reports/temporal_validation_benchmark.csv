@@ -1,0 +1,4 @@
+Model,MAE,RMSE,R2
+GradientBoosting,0.0164,0.0956,0.9876
+RandomForest,0.02,0.1245,0.9789
+HistGradientBoosting,0.043,0.1933,0.9492

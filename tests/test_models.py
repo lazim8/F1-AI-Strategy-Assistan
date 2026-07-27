@@ -14,6 +14,8 @@ def sample_ml_df():
     np.random.seed(42)
     n = 100
     return pd.DataFrame({
+        "Season": [2023] * 50 + [2024] * 50,
+        "RoundNumber": [1] * 100,
         "TyreAge": np.random.randint(1, 30, size=n),
         "StintNumber": np.random.randint(1, 4, size=n),
         "CompoundHardness": np.random.randint(1, 6, size=n),
@@ -21,7 +23,9 @@ def sample_ml_df():
         "FuelWeightProxy": np.random.uniform(0, 1, size=n),
         "RaceProgressRatio": np.random.uniform(0, 1, size=n),
         "RollingAvgLapTime_3": np.random.uniform(90, 100, size=n),
+        "RollingAvgLapTime_5": np.random.uniform(90, 100, size=n),
         "RollingStdLapTime_3": np.random.uniform(0, 2, size=n),
+        "DriverConsistencyScore": np.random.uniform(0.5, 1, size=n),
         "PaceDeltaToSessionMedian": np.random.uniform(-2, 2, size=n),
         "PaceDeltaToDriverBest": np.random.uniform(0, 3, size=n),
         "TrackTempDelta": np.random.uniform(5, 15, size=n),
@@ -48,10 +52,18 @@ def test_evaluator_metrics():
     assert metrics["MAE"] == pytest.approx(0.6667, abs=1e-3)
 
 
-def test_trainer_pipeline(sample_ml_df, tmp_path):
+def test_temporal_trainer_pipeline(sample_ml_df, tmp_path):
     trainer = ModelTrainer(random_state=42)
-    X_train, X_test, y_train, y_test = trainer.prepare_data(sample_ml_df)
+    X_train, X_test, y_train, y_test = trainer.temporal_train_test_split(
+        sample_ml_df, train_seasons=[2023], test_seasons=[2024]
+    )
     
+    assert len(X_train) == 50
+    assert len(X_test) == 50
+
+    cv_results = trainer.cross_validate_time_series(X_train, y_train, n_splits=3)
+    assert "Mean_TSCV_MAE" in cv_results
+
     trained_models, results, best_name, best_model = trainer.train_models(
         X_train, X_test, y_train, y_test
     )
@@ -60,7 +72,6 @@ def test_trainer_pipeline(sample_ml_df, tmp_path):
     assert len(results) >= 2
     assert best_model is not None
 
-    # Test serialization
     model_path = tmp_path / "test_model.joblib"
     trainer.save_model(best_model, str(model_path))
     assert model_path.exists()
@@ -71,7 +82,9 @@ def test_trainer_pipeline(sample_ml_df, tmp_path):
 
 def test_shap_explainer(sample_ml_df, tmp_path):
     trainer = ModelTrainer(random_state=42)
-    X_train, X_test, y_train, y_test = trainer.prepare_data(sample_ml_df)
+    X_train, X_test, y_train, y_test = trainer.temporal_train_test_split(
+        sample_ml_df, train_seasons=[2023], test_seasons=[2024]
+    )
     
     _, _, _, best_model = trainer.train_models(X_train, X_test, y_train, y_test)
     
