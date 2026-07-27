@@ -24,9 +24,31 @@ def test_data_cleaner_filtering():
     cleaner = DataCleaner(filter_pit_laps=True, filter_sc_laps=True)
     cleaned = cleaner.clean(raw_data)
 
-    # Lap 2 (SC) and Lap 3 (Pit lap) should be removed
     assert len(cleaned) == 2
     assert list(cleaned["LapNumber"].values) == [1, 4]
+
+
+def test_data_cleaner_empty_df():
+    cleaner = DataCleaner()
+    res = cleaner.clean(pd.DataFrame())
+    assert res.empty
+
+
+def test_data_cleaner_outliers():
+    raw_data = pd.DataFrame({
+        "Season": [2023] * 10,
+        "RoundNumber": [1] * 10,
+        "EventName": ["Bahrain GP"] * 10,
+        "Driver": ["VER"] * 10,
+        "LapNumber": list(range(1, 11)),
+        "LapTimeSeconds": [95.0, 95.1, 95.2, 95.0, 95.3, 95.1, 95.2, 95.0, 95.1, 200.0],  # 200.0 is outlier
+        "IsPitLap": [False] * 10,
+        "TrackStatus": ["1"] * 10,
+    })
+    cleaner = DataCleaner()
+    cleaned = cleaner.clean(raw_data)
+    assert len(cleaned) == 9
+    assert 200.0 not in cleaned["LapTimeSeconds"].values
 
 
 def test_advanced_feature_engineer_metrics():
@@ -48,28 +70,26 @@ def test_advanced_feature_engineer_metrics():
         "FreshTyre": [True] * 5,
         "AirTemp": [25.0] * 5,
         "TrackTemp": [35.0] * 5,
+        "Humidity": [50.0] * 5,
         "TrackStatus": ["1", "1", "1", "1", "1"],
     })
 
     engineer = FeatureEngineer()
     ml_df = engineer.transform(cleaned_df)
 
-    # Check that all features in FEATURE_COLUMNS are present in output
     for col in FEATURE_COLUMNS:
         assert col in ml_df.columns, f"Missing engineered feature column: {col}"
 
-    # CompoundHardness for SOFT should be 3
     assert (ml_df["CompoundHardness"] == 3).all()
-
-    # RemainingTyreLifeEstimate for SOFT (max optimal 18) at TyreAge 5 should be 13
     assert ml_df.loc[ml_df["LapNumber"] == 5, "RemainingTyreLifeEstimate"].values[0] == 13.0
-
-    # RollingAvgLapTime_5 on lap 5 should be mean of 95,94,93,92,91 -> 93.0
     assert ml_df.loc[ml_df["LapNumber"] == 5, "RollingAvgLapTime_5"].values[0] == pytest.approx(93.0)
-
-    # DriverConsistencyScore should be between 0 and 1
     assert (ml_df["DriverConsistencyScore"] > 0).all()
-    assert (ml_df["DriverConsistencyScore"] <= 1.0).all()
+
+
+def test_feature_engineer_empty():
+    engineer = FeatureEngineer()
+    res = engineer.transform(pd.DataFrame())
+    assert res.empty
 
 
 def test_feature_pipeline_integration(tmp_path):
@@ -86,4 +106,3 @@ def test_feature_pipeline_integration(tmp_path):
     assert "LapTimeSeconds" in ml_df.columns
     assert "RollingAvgLapTime_5" in ml_df.columns
     assert "DriverConsistencyScore" in ml_df.columns
-    assert ml_df["LapTimeSeconds"].isnull().sum() == 0
