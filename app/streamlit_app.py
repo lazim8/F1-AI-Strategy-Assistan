@@ -37,23 +37,12 @@ st.markdown("""
         padding: 15px;
         border: 1px solid #30363D;
     }
-    .pit-now {
-        background-color: #7B1FA2;
-        color: #FFD700;
-        padding: 10px 15px;
-        border-radius: 8px;
-        font-weight: bold;
-        font-size: 20px;
-        text-align: center;
-    }
-    .stay-out {
-        background-color: #1B5E20;
-        color: #E8F5E9;
-        padding: 10px 15px;
-        border-radius: 8px;
-        font-weight: bold;
-        font-size: 20px;
-        text-align: center;
+    .alt-box {
+        background-color: #1F2937;
+        border-left: 5px solid #3B82F6;
+        padding: 15px;
+        border-radius: 6px;
+        margin-top: 10px;
     }
 </style>
 """, unsafe_allow_html=True)
@@ -79,7 +68,7 @@ def load_processed_data():
 
 def main():
     st.title("🏎️ F1-AI: Formula 1 Race Strategy Assistant")
-    st.markdown("*Real-Time Lap Performance Prediction & Pit Strategy Decision Support System*")
+    st.markdown("*Real-Time Multi-Factor Lap Performance Prediction & Pit Strategy Decision Support System*")
     st.divider()
 
     # Load Data & Model
@@ -99,10 +88,20 @@ def main():
     current_pos = st.sidebar.number_input("🥇 Current Position", min_value=1, max_value=20, value=2)
     track_temp = st.sidebar.slider("🌡️ Track Temperature (°C)", min_value=15.0, max_value=50.0, value=35.0, step=0.5)
 
+    track_status_opt = st.sidebar.selectbox(
+        "🚩 Track Status",
+        options=["1 (Green Flag)", "4 (Safety Car)", "6 (Virtual Safety Car)", "2 (Yellow Flag)"],
+        index=0
+    )
+    track_status_code = track_status_opt.split()[0]
+
+    gap_ahead = st.sidebar.slider("🏎️ Gap to Car Ahead (sec)", min_value=0.5, max_value=15.0, value=2.5, step=0.5)
+    gap_behind = st.sidebar.slider("🚗 Gap to Car Behind (sec)", min_value=0.5, max_value=15.0, value=4.0, step=0.5)
+
     # Filter Driver Data
     driver_df = df_ml[df_ml["Driver"] == selected_driver] if not df_ml.empty else pd.DataFrame()
 
-    # Prepare single row feature vector matching model training schema
+    # Prepare single row feature vector
     h_map = {"WET": 1, "INTERMEDIATE": 2, "SOFT": 3, "MEDIUM": 4, "HARD": 5}
     laps_rem = max(0, 57 - current_lap)
     
@@ -120,11 +119,11 @@ def main():
         "StintLength": tyre_age,
         "RemainingTyreLifeEstimate": max(0, 28 - tyre_age),
         "AveragePacePerStint": 94.5,
-        "GapToCarAhead": 2.5,
-        "GapToCarBehind": 4.0,
+        "GapToCarAhead": gap_ahead,
+        "GapToCarBehind": gap_behind,
         "PositionChangePrevLap": 0.0,
-        "SafetyCarIndicator": 0,
-        "VirtualSafetyCarIndicator": 0,
+        "SafetyCarIndicator": 1 if track_status_code == "4" else 0,
+        "VirtualSafetyCarIndicator": 1 if track_status_code == "6" else 0,
         "PitWindowIndicator": 1 if (28 - tyre_age) <= 3 and laps_rem >= 5 else 0,
         "IsOutLap": 0,
         "IsInLap": 0,
@@ -152,62 +151,85 @@ def main():
     else:
         pred_lap_time = 94.2 + (tyre_age * 0.06) - (current_lap * 0.035)
 
-    # Evaluate Strategy Engine
+    # Evaluate Multi-Factor Strategy Engine
     strat = engine.evaluate_strategy(
-        current_lap=current_lap,
+        predicted_lap_time=pred_lap_time,
+        tyre_degradation_trend=tyre_age * 0.06,
+        current_stint=1,
         current_tyre=current_compound,
         tyre_age=tyre_age,
+        weather={"TrackTemp": track_temp, "AirTemp": 25.0, "Rainfall": 0.0},
+        track_status=track_status_code,
         current_position=int(current_pos),
-        predicted_lap_time=pred_lap_time,
-        track_temp=track_temp,
+        gap_to_car_ahead=gap_ahead,
+        gap_to_car_behind=gap_behind,
+        current_lap=current_lap,
         total_race_laps=57,
     )
 
-    # Top KPI Metrics Columns
-    col1, col2, col3, col4 = st.columns(4)
+    # Top KPI Metrics Columns (5 Cards)
+    col1, col2, col3, col4, col5 = st.columns(5)
 
     with col1:
         st.metric(
-            label="⏱️ Predicted Next Lap Time",
+            label="⏱️ Predicted Next Lap",
             value=f"{pred_lap_time:.3f} s",
-            delta=f"+{strat['tyre_degradation_loss_seconds']:.2f}s tyre deg",
-            delta_color="inverse",
+            delta=f"Lap {current_lap + 1}",
         )
 
     with col2:
         st.metric(
-            label="🎯 Prediction Confidence",
+            label="🎯 Confidence Score",
             value=strat["confidence_percentage"],
-            delta="High Accuracy",
+            delta="Multi-Factor",
         )
 
     with col3:
         st.metric(
-            label="🔄 Pit Recommendation",
+            label="🔄 Recommendation",
             value=strat["recommendation"].upper(),
-            delta=f"Expected P{strat['expected_post_pit_position']} post-pit",
+            delta=f"P{strat['expected_post_pit_position']} Post-Pit",
         )
 
     with col4:
         st.metric(
-            label="📊 Tyre Degradation Loss",
-            value=f"+{strat['tyre_degradation_loss_seconds']:.2f} s",
-            delta=f"Tyre Age: {tyre_age} laps",
-            delta_color="off",
+            label="📈 Expected Time Gain",
+            value=f"+{strat['expected_time_gain_seconds']:.2f} s",
+            delta="Over 5 Laps",
+            delta_color="normal",
+        )
+
+    with col5:
+        st.metric(
+            label="⏱️ Pit Time Loss",
+            value=f"{strat['expected_time_loss_seconds']:.1f} s",
+            delta="Safety Car Saved" if track_status_code in ["4", "6"] else "Green Flag Stop",
+            delta_color="inverse",
         )
 
     st.markdown("<br>", unsafe_allow_html=True)
 
-    # Strategy Advice Box
+    # Reasoning & Alternative Strategy Boxes
+    st.subheader("💡 Multi-Factor Explainable Reasoning")
     if "Pit" in strat["recommendation"]:
-        st.error(f"🚨 **Strategy Engineer Callout:** {strat['rationale']}")
+        st.error(f"🚨 **Primary Recommendation:** {strat['reasoning']}")
     else:
-        st.success(f"🟢 **Strategy Engineer Callout:** {strat['rationale']}")
+        st.success(f"🟢 **Primary Recommendation:** {strat['reasoning']}")
+
+    st.markdown(
+        f"""
+        <div class="alt-box">
+            <h4>🔀 Alternative Strategy Contingency</h4>
+            <p>{strat['alternative_strategy']}</p>
+        </div>
+        """,
+        unsafe_allow_html=True
+    )
 
     st.divider()
 
     # Visualizations Tabs
-    tab1, tab2, tab3 = st.tabs(["📈 Driver Lap Pace & Telemetry", "🛞 Tyre Degradation Simulation", "💡 Explainable AI (SHAP)"])
+    tab1, tab2, tab3 = st.tabs(["📈 Driver Pace & Telemetry", "🛞 Tyre Degradation Simulation", "💡 Explainable AI (SHAP)"])
 
     with tab1:
         st.subheader(f"Lap Pace Analysis: Driver {selected_driver}")
@@ -258,11 +280,6 @@ def main():
 
     with tab3:
         st.subheader("💡 Explainable AI (SHAP): Single Prediction Local Diagnosis")
-        st.markdown(
-            "Understand exactly **why** the AI model made this lap time prediction. "
-            "SHAP values measure the positive (+sec) or negative (-sec) impact of each feature on the baseline pace."
-        )
-
         if model is not None:
             explainer = SHAPExplainer(model)
             shap_diag = explainer.explain_single_prediction(sample_row)
@@ -270,7 +287,6 @@ def main():
             st.write(f"**Baseline Mean Lap Pace:** `{shap_diag['base_value']} seconds`")
             st.write(f"**Predicted Next Lap Time:** `{shap_diag['prediction_value']} seconds`")
 
-            # Local Waterfall Plot
             st.pyplot(shap_diag["waterfall_fig"])
             plt.close()
 
