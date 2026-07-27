@@ -1,5 +1,6 @@
 import sys
 from pathlib import Path
+from datetime import datetime
 import streamlit as st
 import pandas as pd
 import numpy as np
@@ -17,32 +18,95 @@ from src.features.engineer import FEATURE_COLUMNS
 from src.strategy.engine import StrategyEngine
 from src.models.explainer import SHAPExplainer
 
-# Streamlit Page Setup
+# Page Configuration
 st.set_page_config(
-    page_title="F1-AI | Race Strategy Assistant",
+    page_title="F1-AI | Pit Wall Strategy Command Center",
     page_icon="🏎️",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-# Custom CSS for Premium F1 Theme
+# Custom Premium F1 Dark Theme CSS
 st.markdown("""
 <style>
-    .main {
-        background-color: #0E1117;
+    /* Dark Theme Core */
+    .stApp {
+        background-color: #0B0E14;
+        color: #F0F6FC;
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
     }
+    
+    /* Header Container */
+    .f1-header {
+        background: linear-gradient(90deg, #FF1801 0%, #B30000 100%);
+        padding: 20px 25px;
+        border-radius: 12px;
+        margin-bottom: 25px;
+        box-shadow: 0 4px 20px rgba(255, 24, 1, 0.25);
+    }
+    .f1-header h1 {
+        color: #FFFFFF !important;
+        font-weight: 800;
+        letter-spacing: -0.5px;
+        margin: 0;
+        font-size: 2.2rem;
+    }
+    .f1-header p {
+        color: #FFD1CD !important;
+        margin: 5px 0 0 0;
+        font-size: 1.05rem;
+    }
+
+    /* Metric Cards */
     .stMetric {
-        background-color: #161B22;
-        border-radius: 10px;
-        padding: 15px;
+        background: #161B22;
         border: 1px solid #30363D;
+        border-radius: 10px;
+        padding: 16px;
+        box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+        transition: transform 0.2s ease, border-color 0.2s ease;
     }
-    .alt-box {
-        background-color: #1F2937;
-        border-left: 5px solid #3B82F6;
-        padding: 15px;
-        border-radius: 6px;
+    .stMetric:hover {
+        border-color: #FF1801;
+        transform: translateY(-2px);
+    }
+
+    /* Strategy Panels */
+    .recommendation-box {
+        background: #161B22;
+        border-left: 6px solid #FF1801;
+        padding: 20px;
+        border-radius: 8px;
+        margin-top: 15px;
+        margin-bottom: 15px;
+    }
+    .alt-strategy-box {
+        background: #1C2128;
+        border-left: 6px solid #388BFD;
+        padding: 18px;
+        border-radius: 8px;
         margin-top: 10px;
+        margin-bottom: 20px;
+    }
+
+    /* Tab Custom Styling */
+    .stTabs [data-baseweb="tab-list"] {
+        gap: 12px;
+        border-bottom: 2px solid #21262D;
+    }
+    .stTabs [data-baseweb="tab"] {
+        height: 48px;
+        background-color: #161B22;
+        border-radius: 8px 8px 0 0;
+        border: 1px solid #30363D;
+        color: #8B949E;
+        font-weight: 600;
+        padding: 0 20px;
+    }
+    .stTabs [aria-selected="true"] {
+        background-color: #FF1801 !important;
+        color: #FFFFFF !important;
+        border-color: #FF1801 !important;
     }
 </style>
 """, unsafe_allow_html=True)
@@ -50,7 +114,7 @@ st.markdown("""
 
 @st.cache_resource
 def load_ml_model():
-    """Loads trained model checkpoint."""
+    """Loads serialized machine learning model checkpoint."""
     model_path = root_dir / "models" / "best_lap_time_model.joblib"
     if model_path.exists():
         return joblib.load(model_path)
@@ -66,27 +130,40 @@ def load_processed_data():
     return pd.DataFrame()
 
 
-def main():
-    st.title("🏎️ F1-AI: Formula 1 Race Strategy Assistant")
-    st.markdown("*Real-Time Multi-Factor Lap Performance Prediction & Pit Strategy Decision Support System*")
-    st.divider()
+def initialize_session_state():
+    """Initializes in-memory prediction history log."""
+    if "prediction_history" not in st.session_state:
+        st.session_state.prediction_history = []
 
-    # Load Data & Model
+
+def main():
+    initialize_session_state()
+
+    # Premium F1 Header
+    st.markdown("""
+    <div class="f1-header">
+        <h1>🏎️ F1-AI | Pit Wall Strategy Command Center</h1>
+        <p>Real-Time Multi-Factor Telemetry, Lap Performance Prediction & Explainable Race Strategy Engine</p>
+    </div>
+    """, unsafe_allow_html=True)
+
+    # Load Backend Model & Data
     model = load_ml_model()
     df_ml = load_processed_data()
     engine = StrategyEngine(pit_loss_default_seconds=22.0)
 
-    # Sidebar Controls
-    st.sidebar.header("⚙️ Race Control Inputs")
+    # Sidebar Race Control Controls
+    st.sidebar.markdown("### ⚙️ Race Control Parameters")
 
     drivers_list = df_ml["Driver"].unique().tolist() if not df_ml.empty else ["VER", "HAM", "LEC", "ALO", "NOR", "SAI", "RUS"]
-    selected_driver = st.sidebar.selectbox("🏎️ Select Driver", options=drivers_list, index=0)
+    selected_driver = st.sidebar.selectbox("🏎️ Primary Driver", options=drivers_list, index=0)
+    driver_b = st.sidebar.selectbox("🏎️ Compare Driver B", options=drivers_list, index=min(1, len(drivers_list)-1))
 
-    current_lap = st.sidebar.slider("🏁 Current Lap Number", min_value=1, max_value=57, value=22)
-    current_compound = st.sidebar.selectbox("🛞 Current Tyre Compound", options=["SOFT", "MEDIUM", "HARD", "INTERMEDIATE", "WET"], index=1)
-    tyre_age = st.sidebar.slider("⌛ Tyre Age (Laps Driven)", min_value=1, max_value=40, value=15)
-    current_pos = st.sidebar.number_input("🥇 Current Position", min_value=1, max_value=20, value=2)
-    track_temp = st.sidebar.slider("🌡️ Track Temperature (°C)", min_value=15.0, max_value=50.0, value=35.0, step=0.5)
+    current_lap = st.sidebar.slider("🏁 Current Lap", min_value=1, max_value=57, value=22)
+    current_compound = st.sidebar.selectbox("🛞 Tyre Compound", options=["SOFT", "MEDIUM", "HARD", "INTERMEDIATE", "WET"], index=1)
+    tyre_age = st.sidebar.slider("⌛ Tyre Age (Laps)", min_value=1, max_value=40, value=15)
+    current_pos = st.sidebar.number_input("🥇 Position", min_value=1, max_value=20, value=2)
+    track_temp = st.sidebar.slider("🌡️ Track Temp (°C)", min_value=15.0, max_value=50.0, value=35.0, step=0.5)
 
     track_status_opt = st.sidebar.selectbox(
         "🚩 Track Status",
@@ -95,13 +172,14 @@ def main():
     )
     track_status_code = track_status_opt.split()[0]
 
-    gap_ahead = st.sidebar.slider("🏎️ Gap to Car Ahead (sec)", min_value=0.5, max_value=15.0, value=2.5, step=0.5)
-    gap_behind = st.sidebar.slider("🚗 Gap to Car Behind (sec)", min_value=0.5, max_value=15.0, value=4.0, step=0.5)
+    gap_ahead = st.sidebar.slider("🏎️ Gap Ahead (sec)", min_value=0.5, max_value=15.0, value=2.5, step=0.5)
+    gap_behind = st.sidebar.slider("🚗 Gap Behind (sec)", min_value=0.5, max_value=15.0, value=4.0, step=0.5)
 
-    # Filter Driver Data
+    # Filter Driver Telemetry Data
     driver_df = df_ml[df_ml["Driver"] == selected_driver] if not df_ml.empty else pd.DataFrame()
+    driver_b_df = df_ml[df_ml["Driver"] == driver_b] if not df_ml.empty else pd.DataFrame()
 
-    # Prepare single row feature vector
+    # Prepare Single Feature Vector
     h_map = {"WET": 1, "INTERMEDIATE": 2, "SOFT": 3, "MEDIUM": 4, "HARD": 5}
     laps_rem = max(0, 57 - current_lap)
     
@@ -151,7 +229,7 @@ def main():
     else:
         pred_lap_time = 94.2 + (tyre_age * 0.06) - (current_lap * 0.035)
 
-    # Evaluate Multi-Factor Strategy Engine
+    # Evaluate Strategy Engine
     strat = engine.evaluate_strategy(
         predicted_lap_time=pred_lap_time,
         tyre_degradation_trend=tyre_age * 0.06,
@@ -167,7 +245,20 @@ def main():
         total_race_laps=57,
     )
 
-    # Top KPI Metrics Columns (5 Cards)
+    # Append to Session Prediction History Log
+    st.session_state.prediction_history.append({
+        "Timestamp": datetime.now().strftime("%H:%M:%S"),
+        "Driver": selected_driver,
+        "Lap": current_lap,
+        "Compound": current_compound,
+        "Tyre Age": tyre_age,
+        "Track Status": track_status_opt,
+        "Predicted Pace": f"{pred_lap_time:.3f} s",
+        "Confidence": strat["confidence_percentage"],
+        "Recommendation": strat["recommendation"],
+    })
+
+    # KPI Top Bar Metrics Cards (5 Columns)
     col1, col2, col3, col4, col5 = st.columns(5)
 
     with col1:
@@ -179,14 +270,14 @@ def main():
 
     with col2:
         st.metric(
-            label="🎯 Confidence Score",
+            label="🎯 Model Confidence",
             value=strat["confidence_percentage"],
-            delta="Multi-Factor",
+            delta="Multi-Factor CV",
         )
 
     with col3:
         st.metric(
-            label="🔄 Recommendation",
+            label="🔄 Strategy Call",
             value=strat["recommendation"].upper(),
             delta=f"P{strat['expected_post_pit_position']} Post-Pit",
         )
@@ -203,36 +294,36 @@ def main():
         st.metric(
             label="⏱️ Pit Time Loss",
             value=f"{strat['expected_time_loss_seconds']:.1f} s",
-            delta="Safety Car Saved" if track_status_code in ["4", "6"] else "Green Flag Stop",
+            delta="SC Discount" if track_status_code in ["4", "6"] else "Green Flag",
             delta_color="inverse",
         )
 
-    st.markdown("<br>", unsafe_allow_html=True)
-
-    # Reasoning & Alternative Strategy Boxes
-    st.subheader("💡 Multi-Factor Explainable Reasoning")
-    if "Pit" in strat["recommendation"]:
-        st.error(f"🚨 **Primary Recommendation:** {strat['reasoning']}")
-    else:
-        st.success(f"🟢 **Primary Recommendation:** {strat['reasoning']}")
-
-    st.markdown(
-        f"""
-        <div class="alt-box">
-            <h4>🔀 Alternative Strategy Contingency</h4>
-            <p>{strat['alternative_strategy']}</p>
-        </div>
-        """,
-        unsafe_allow_html=True
-    )
+    # Strategy Recommendation Panel
+    st.markdown(f"""
+    <div class="recommendation-box">
+        <h3 style="margin-top:0; color:#FFFFFF;">💡 Primary Strategy Callout: {strat['recommendation']}</h3>
+        <p style="font-size:1.05rem; margin-bottom:0;">{strat['reasoning']}</p>
+    </div>
+    <div class="alt-strategy-box">
+        <h4 style="margin-top:0; color:#388BFD;">🔀 Alternative Strategy Contingency</h4>
+        <p style="font-size:1.0rem; margin-bottom:0;">{strat['alternative_strategy']}</p>
+    </div>
+    """, unsafe_allow_html=True)
 
     st.divider()
 
-    # Visualizations Tabs
-    tab1, tab2, tab3 = st.tabs(["📈 Driver Pace & Telemetry", "🛞 Tyre Degradation Simulation", "💡 Explainable AI (SHAP)"])
+    # 5 Interactive Analytics Tabs
+    tab1, tab2, tab3, tab4, tab5 = st.tabs([
+        "🏎️ Lap Time Prediction",
+        "⚔️ Driver & Race Comparison",
+        "🛞 Tyre Degradation",
+        "💡 Explainable AI (SHAP)",
+        "📜 Prediction History"
+    ])
 
+    # Tab 1: Lap Time Prediction & Telemetry
     with tab1:
-        st.subheader(f"Lap Pace Analysis: Driver {selected_driver}")
+        st.subheader(f"Telemetry & Lap Time Progression for {selected_driver}")
         if not driver_df.empty:
             fig_pace = px.line(
                 driver_df,
@@ -240,25 +331,48 @@ def main():
                 y="LapTimeSeconds",
                 color="Compound",
                 markers=True,
-                title=f"Historical Lap Times for {selected_driver}",
-                labels={"LapTimeSeconds": "Lap Time (s)", "LapNumber": "Lap Number"},
+                title=f"Historical Lap Pace & Predicted Next Lap ({selected_driver})",
+                labels={"LapTimeSeconds": "Lap Time (seconds)", "LapNumber": "Lap Number"},
                 template="plotly_dark",
+                color_discrete_map={"SOFT": "#FF3333", "MEDIUM": "#FFF033", "HARD": "#FFFFFF"},
             )
             fig_pace.add_trace(
                 go.Scatter(
                     x=[current_lap + 1],
                     y=[pred_lap_time],
                     mode="markers",
-                    marker=dict(size=14, color="red", symbol="star"),
-                    name="Predicted Next Lap",
+                    marker=dict(size=16, color="#FF1801", symbol="star", line=dict(width=2, color="white")),
+                    name=f"Predicted Lap {current_lap+1}",
                 )
             )
             st.plotly_chart(fig_pace, use_container_width=True)
         else:
-            st.info("Sample dataset telemetry rendering...")
+            st.info("Sample telemetry rendering...")
 
+    # Tab 2: Driver & Race Comparison
     with tab2:
-        st.subheader("Simulated Tyre Degradation Curves Across Compounds")
+        st.subheader(f"Side-by-Side Pace Comparison: {selected_driver} vs. {driver_b}")
+        if not driver_df.empty and not driver_b_df.empty:
+            comp_df = pd.concat([
+                driver_df.assign(Driver_Label=selected_driver),
+                driver_b_df.assign(Driver_Label=driver_b)
+            ])
+            fig_comp = px.line(
+                comp_df,
+                x="LapNumber",
+                y="LapTimeSeconds",
+                color="Driver_Label",
+                title=f"Comparative Lap Pace Overlay ({selected_driver} vs. {driver_b})",
+                labels={"LapTimeSeconds": "Lap Time (s)", "LapNumber": "Lap Number", "Driver_Label": "Driver"},
+                template="plotly_dark",
+            )
+            st.plotly_chart(fig_comp, use_container_width=True)
+        else:
+            st.info("Driver comparison telemetry overlay...")
+
+    # Tab 3: Tyre Degradation Analysis
+    with tab3:
+        st.subheader("Simulated & Historical Tyre Degradation Curves")
         laps_sim = np.arange(1, 35)
         sim_df = pd.DataFrame({
             "TyreAge": laps_sim,
@@ -271,35 +385,51 @@ def main():
             sim_df,
             x="TyreAge",
             y=["SOFT", "MEDIUM", "HARD"],
-            title="Projected Lap Time Degradation per Tyre Compound (seconds)",
+            title="Compound Degradation Rates (Lap Time Loss per Lap)",
             labels={"value": "Lap Time (s)", "TyreAge": "Tyre Age (Laps Driven)"},
             template="plotly_dark",
             color_discrete_map={"SOFT": "#FF3333", "MEDIUM": "#FFF033", "HARD": "#FFFFFF"},
         )
         st.plotly_chart(fig_deg, use_container_width=True)
 
-    with tab3:
-        st.subheader("💡 Explainable AI (SHAP): Single Prediction Local Diagnosis")
-        if model is not None:
-            explainer = SHAPExplainer(model)
-            shap_diag = explainer.explain_single_prediction(sample_row)
+    # Tab 4: Explainable AI (SHAP) & Feature Importance
+    with tab4:
+        st.subheader("💡 Explainable AI (SHAP) Diagnosis")
+        col_shap1, col_shap2 = st.columns(2)
 
-            st.write(f"**Baseline Mean Lap Pace:** `{shap_diag['base_value']} seconds`")
-            st.write(f"**Predicted Next Lap Time:** `{shap_diag['prediction_value']} seconds`")
+        with col_shap1:
+            st.markdown("#### Single Prediction Local Waterfall Breakdown")
+            if model is not None:
+                explainer = SHAPExplainer(model)
+                shap_diag = explainer.explain_single_prediction(sample_row)
+                st.write(f"**Base Pace:** `{shap_diag['base_value']}s` | **Predicted:** `{shap_diag['prediction_value']}s`")
+                st.pyplot(shap_diag["waterfall_fig"])
+                plt.close()
 
-            st.pyplot(shap_diag["waterfall_fig"])
-            plt.close()
+        with col_shap2:
+            st.markdown("#### Global Feature Importance (Mean |SHAP Value|)")
+            fig_path = root_dir / "reports" / "figures" / "feature_importance.png"
+            if fig_path.exists():
+                st.image(str(fig_path), caption="Global Model Feature Importance", use_container_width=True)
+            else:
+                st.info("Run model pipeline to render feature importance figure.")
 
-            st.subheader("📋 Top Feature Contributions Table")
-            st.dataframe(
-                shap_diag["contributions"].head(10).style.format({
-                    "Feature Value": "{:.2f}",
-                    "SHAP Contribution (sec)": "{:+.3f} s"
-                }),
-                use_container_width=True
+    # Tab 5: Session Prediction History Log
+    with tab5:
+        st.subheader("📜 Real-Time Session Strategy Query Log")
+        if st.session_state.prediction_history:
+            hist_df = pd.DataFrame(st.session_state.prediction_history).tail(20)
+            st.dataframe(hist_df, use_container_width=True)
+            
+            csv_data = hist_df.to_csv(index=False).encode('utf-8')
+            st.download_button(
+                label="📥 Export Session Log to CSV",
+                data=csv_data,
+                file_name="f1_strategy_prediction_history.csv",
+                mime="text/csv",
             )
         else:
-            st.info("Train model to inspect live SHAP diagnostic figures.")
+            st.info("No prediction queries logged yet in this session.")
 
 
 if __name__ == "__main__":
